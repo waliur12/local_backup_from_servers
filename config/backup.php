@@ -25,6 +25,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Download Path
+    |--------------------------------------------------------------------------
+    |
+    | Local filesystem path where files downloaded from Google Drive will be saved.
+    | This preserves the exact folder structure from Google Drive.
+    |
+    */
+    'download_path' => env('BACKUP_DOWNLOAD_PATH', storage_path('downloads')),
+
+    /*
+    |--------------------------------------------------------------------------
     | Batch Size
     |--------------------------------------------------------------------------
     |
@@ -76,6 +87,7 @@ return [
     'collection_fields' => [
         'cover_sticker',
         'cover_sticker_thumb',
+        'url',
     ],
 
     /*
