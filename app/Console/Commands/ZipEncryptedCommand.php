@@ -11,7 +11,7 @@ use ZipArchive;
 
 class ZipEncryptedCommand extends Command
 {
-    protected $signature = 'backup:zip {--limit=50000 : Number of files per ZIP} {--max-batches=1 : Maximum number of batches to run (0 for unlimited)}';
+    protected $signature = 'backup:zip {--limit=50000 : Number of files per ZIP} {--max-batches=1 : Maximum number of batches to run (0 for unlimited)} {--already-encrypted : Zip already encrypted files without re-encrypting}';
     protected $description = 'Encrypt files, create ZIP archives by folder, and mark as uploaded';
 
     private EncryptionService $encryptionService;
@@ -39,9 +39,14 @@ class ZipEncryptedCommand extends Command
             }
 
             // Find one pending file, excluding ones that failed multiple times
-            $firstPending = GdriveUpload::where('is_uploaded', false)
-                ->where('attempts', '<', 3)
-                ->first();
+            $query = GdriveUpload::where('is_uploaded', false)
+                ->where('attempts', '<', 3);
+
+            if ($this->option('already-encrypted')) {
+                $query->where('is_encrypted', true);
+            }
+
+            $firstPending = $query->first();
 
             if (!$firstPending) {
                 $this->info('✅ All files have been successfully processed and zipped!');
@@ -98,7 +103,7 @@ class ZipEncryptedCommand extends Command
         $backslashFolder = str_replace('/', '\\', $relativeFolder);
         $backslashFolderEscaped = str_replace('\\', '\\\\', $backslashFolder);
 
-        $files = GdriveUpload::where('is_uploaded', false)
+        $query = GdriveUpload::where('is_uploaded', false)
             ->where('attempts', '<', 3)
             ->where(function($q) use ($relativeFolder, $backslashFolder, $backslashFolderEscaped) {
                 $q->where(function($q2) use ($relativeFolder) {
@@ -110,8 +115,13 @@ class ZipEncryptedCommand extends Command
                        ->where('local_path', 'NOT LIKE', '%' . $backslashFolderEscaped . '\\\\%\\\\%')
                        ->where('local_path', 'NOT LIKE', '%' . $backslashFolderEscaped . '\\\\%/%');
                 });
-            })
-            ->orderBy('id')
+            });
+
+        if ($this->option('already-encrypted')) {
+            $query->where('is_encrypted', true);
+        }
+
+        $files = $query->orderBy('id')
             ->take($limit)
             ->get();
 
@@ -121,7 +131,13 @@ class ZipEncryptedCommand extends Command
 
         $this->info("Taking {$files->count()} files from {$relativeFolder}...");
 
-        $targetDir = base_path($relativeFolder);
+        $baseOutputPath = env('ZIP_OUTPUT_PATH');
+        if (!empty($baseOutputPath)) {
+            $targetDir = rtrim($baseOutputPath, '/\\') . DIRECTORY_SEPARATOR . $relativeFolder;
+        } else {
+            $targetDir = base_path($relativeFolder);
+        }
+
         if (!File::exists($targetDir)) {
             File::makeDirectory($targetDir, 0755, true);
         }
@@ -196,23 +212,37 @@ class ZipEncryptedCommand extends Command
             return false;
         }
 
-        foreach ($files as $upload) {
-            if (!File::exists($upload->local_path)) {
-                $upload->recordFailure('Local file not found');
-                $bar->advance();
-                continue;
-            }
+        $filesToDelete = [];
 
+        foreach ($files as $upload) {
             $filename = basename($upload->local_path);
-            $encryptedPath = $tempEncDir . DIRECTORY_SEPARATOR . $filename . '.enc';
             $zipEntryName = $filename . '.enc';
 
             try {
-                $iv = $this->encryptionService->encryptFile($upload->local_path, $encryptedPath);
-                $encryptedSize = File::size($encryptedPath);
-                $upload->markAsEncrypted($encryptedPath, $iv, $encryptedSize);
+                if ($this->option('already-encrypted')) {
+                    if (!$upload->encrypted_path || !File::exists($upload->encrypted_path)) {
+                        $upload->recordFailure('Encrypted file not found on disk');
+                        $bar->advance();
+                        continue;
+                    }
+                    $encryptedPath = $upload->encrypted_path;
+                } else {
+                    if (!File::exists($upload->local_path)) {
+                        $upload->recordFailure('Local file not found');
+                        $bar->advance();
+                        continue;
+                    }
+
+                    $encryptedPath = $tempEncDir . DIRECTORY_SEPARATOR . $filename . '.enc';
+                    $iv = $this->encryptionService->encryptFile($upload->local_path, $encryptedPath);
+                    $encryptedSize = File::size($encryptedPath);
+                    $upload->markAsEncrypted($encryptedPath, $iv, $encryptedSize);
+                }
 
                 if ($zip->addFile($encryptedPath, $zipEntryName)) {
+                    if ($this->option('already-encrypted')) {
+                        $filesToDelete[] = $encryptedPath;
+                    }
                     fwrite($idsHandle, $upload->id . "\n");
 
                     $manifestItem = [
@@ -262,6 +292,13 @@ class ZipEncryptedCommand extends Command
         $zip->close();
         $bar->finish();
         $this->newLine();
+
+        if ($this->option('already-encrypted')) {
+            $this->info("Cleaning up already encrypted files...");
+            foreach ($filesToDelete as $fileToDelete) {
+                @unlink($fileToDelete);
+            }
+        }
 
         $this->info("ZIP created successfully. Updating database...");
 
