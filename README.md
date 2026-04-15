@@ -1,59 +1,53 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Sticker Backup SSD
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+This project handles the encrypted backup of files into ZIP archives and provides tools for decrypting and extracting those archives.
 
-## About Laravel
+## 🔐 Zip Creation with Encryption Process
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+The ZIP creation process reads pending files from the database, encrypts them, bundles them into ZIP archives based on their relative folders, and generates a manifest file for decryption.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+### Command
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+```bash
+php artisan backup:zip [options]
+```
 
-## Learning Laravel
+### Process Overview:
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+1. **Query Pending Files:** Finds files in the `GdriveUpload` table that haven't been uploaded yet and haven't failed multiple times.
+2. **Batch Processing:** Groups files by their relative directory structure.
+3. **Encryption:** Each file is individually encrypted using the `EncryptionService` and appended with an `.enc` extension in a temporary directory.
+4. **Archiving:** The encrypted files, along with a generated `manifest.json` (containing original filenames, paths, IVs, and file sizes), are added to a ZIP file.
+5. **Database Update & Cleanup:** Successfully zipped files are marked as `is_uploaded = true` in the database, and temporary encryption files are securely deleted.
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+### Parameters:
 
-## Laravel Sponsors
+- `--limit` : **Number of files per ZIP.** Specifies the maximum number of files to include in a single ZIP batch (Default: `50000`).
+- `--max-batches` : **Maximum number of batches to run.** Set to `0` for unlimited continuous processing until all files are zipped (Default: `1`).
+- `--already-encrypted` : **Zip already encrypted files.** Skips the encryption step and directly zips files that have already been encrypted on disk.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+---
 
-### Premium Partners
+## 🔓 Unzip Process with Decryption
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+The decryption process takes an encrypted ZIP archive, extracts its contents, reads the manifest for encryption initialization vectors (IVs) and original filenames, and restores the files to their original state.
 
-## Contributing
+### Command
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+```bash
+php artisan backup:decrypt {zip_path} [options]
+```
 
-## Code of Conduct
+### Process Overview:
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+1. **Extraction:** The provided ZIP file is extracted into the specified output directory (or a dynamically generated folder next to the ZIP).
+2. **Manifest Reading:** Reads the `manifest.json` to map the `.enc` files to their original names and retrieve their specific encryption IVs.
+3. **Decryption:** Iterates through all `.enc` files, decrypting them back to their original state using the `EncryptionService`.
+4. **Cleanup:** Deletes the extracted `.enc` files and the `manifest.json` file, leaving only the restored original files in the output directory.
 
-## Security Vulnerabilities
+### Parameters:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+- `zip_path` : **(Required) Path to the ZIP file.** The absolute or relative path to the `.zip` archive you want to decrypt.
+- `--output` : **Optional custom output directory.** The path where the decrypted files should be extracted and saved. If omitted, a folder named `{zip_filename}_decrypted` will be created in the same directory as the ZIP file.
 
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+---
