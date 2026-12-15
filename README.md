@@ -2,6 +2,8 @@
 
 This project handles the encrypted backup of files into ZIP archives and provides tools for decrypting and extracting those archives.
 
+For the file format, key setup, recovery without this project and troubleshooting, see [Encryption and Decryption](docs/ENCRYPTION.md).
+
 ## 🔐 Zip Creation with Encryption Process
 
 The ZIP creation process reads pending files from the database, encrypts them, bundles them into ZIP archives based on their relative folders, and generates a manifest file for decryption.
@@ -18,7 +20,7 @@ php artisan backup:zip [options]
 2. **Batch Processing:** Groups files by their relative directory structure.
 3. **Encryption:** Each file is individually encrypted using the `EncryptionService` and appended with an `.enc` extension in a temporary directory.
 4. **Archiving:** The encrypted files, along with a generated `manifest.json` (containing original filenames, paths, IVs, and file sizes), are added to a ZIP file.
-5. **Database Update & Cleanup:** Successfully zipped files are marked as `is_uploaded = true` in the database, and temporary encryption files are securely deleted.
+5. **Database Update & Cleanup:** Successfully zipped files are marked as `is_uploaded = true` in the database, and temporary encryption files are deleted.
 
 ### Parameters:
 
